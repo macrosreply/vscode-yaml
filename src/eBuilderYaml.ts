@@ -3,6 +3,8 @@ import type { TelemetryService } from './extension';
 import { yamlDocumentsCache } from './languageservice/parser/yaml-documents';
 import { matchOffsetToDocument } from './languageservice/utils/arrUtils';
 
+export const SQL_YAML_LANGUAGE_ID = 'ebuilder-sql-yaml';
+
 export const isInRootComponentStyle = (document: TextDocument, offset: number, telemetry: TelemetryService): boolean => {
   try {
     const doc = yamlDocumentsCache.getYamlDocument(document);

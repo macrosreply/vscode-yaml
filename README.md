@@ -37,7 +37,11 @@ Schema validation supports JSON Schema `draft-04`, `draft-07`, `2019-09`, and `2
 
 *Auto completion and hover content are schema-driven. See [Associating schemas](#associating-schemas) for configuration details.*
 
-In eBuilder YAML mode, SQL config files (`configs/sql.yml`, `configs/sql.<name>.yml`, and their `.yaml` variants) highlight variable placeholders such as `${variable_name}` and `${items[0].id}` when semantic highlighting is enabled. If your theme doesn't enable it, set `editor.semanticHighlighting.enabled` to `true` in VS Code.
+SQL config files (`configs/sql.yml`, `configs/sql.<name>.yml`, and their `.yaml` variants) open in **eBuilder SQL YAML** mode. The extension uses VS Code's built-in SQL syntax highlighting for `command` block scalars (`|` or `>`) and single-line values; the rest of the file stays YAML. If a custom file association overrides this mode, select **eBuilder SQL YAML** from the language picker.
+
+**eBuilder YAML** is the default formatter for this mode. To use a different formatter, set `editor.defaultFormatter` under `[ebuilder-sql-yaml]` in your VS Code settings.
+
+These files also highlight variable placeholders such as `${variable_name}` and `${items[0].id}` when semantic highlighting is enabled. If your theme doesn't enable it, set `editor.semanticHighlighting.enabled` to `true` in VS Code.
 
 ## Extension settings
 

@@ -5,6 +5,7 @@
 
 import * as assert from 'assert';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { sleep } from './helper';
@@ -70,7 +71,16 @@ describe('Language configuration', () => {
     assert.ok(!increaseIndentPattern.test('- item'));
   });
 
-  for (const language of ['eBuilder.yaml', 'yaml']) {
+  it('defaults to the eBuilder YAML formatter in SQL YAML mode without changing other YAML modes', () => {
+    const defaultFormatter = (languageId: string): string | undefined =>
+      vscode.workspace.getConfiguration('editor', { languageId }).inspect<string>('defaultFormatter')?.defaultLanguageValue;
+
+    assert.strictEqual(defaultFormatter('ebuilder-sql-yaml'), 'redhat.vscode-yaml');
+    assert.strictEqual(defaultFormatter('eBuilder.yaml'), undefined);
+    assert.strictEqual(defaultFormatter('yaml'), undefined);
+  });
+
+  for (const language of ['eBuilder.yaml', 'ebuilder-sql-yaml', 'yaml']) {
     it(`formats ${language} by default`, async () => {
       const doc = await vscode.workspace.openTextDocument({ language, content: 'values: [one,two]\n' });
       assert.strictEqual(vscode.workspace.getConfiguration('yaml', doc).inspect('format.enable')?.defaultValue, true);
@@ -97,6 +107,57 @@ describe('Language configuration', () => {
   }
 });
 
+describe('SQL command highlighting', () => {
+  async function checkComments(folder: string, language: string, sqlComment: string): Promise<void> {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ebuilder-sql-'));
+    const directory = path.join(root, folder);
+    const file = path.join(directory, 'sql.orders.yaml');
+    fs.mkdirSync(directory);
+    try {
+      fs.writeFileSync(file, 'command: | # YAML header\n  SELECT 1\n\n  FROM orders\nresponseType: list');
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      assert.strictEqual(doc.languageId, language);
+      const editor = await vscode.window.showTextDocument(doc);
+      editor.options = { indentSize: 2, tabSize: 2, insertSpaces: true };
+      await vscode.commands.executeCommand('editor.action.forceRetokenize');
+
+      editor.selection = new vscode.Selection(1, 0, 1, 0);
+      // The first embedded SQL token loads the SQL commenting rules asynchronously.
+      const version = doc.version;
+      const deadline = Date.now() + 2000;
+      do {
+        await vscode.commands.executeCommand('editor.action.commentLine');
+        if (doc.version !== version) {
+          break;
+        }
+        await sleep(50);
+      } while (Date.now() < deadline);
+
+      editor.selections = [3, 4].map((line) => new vscode.Selection(line, 0, line, 0));
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.strictEqual(
+        doc.getText(),
+        `command: | # YAML header\n  ${sqlComment} SELECT 1\n\n  ${sqlComment} FROM orders\n# responseType: list`
+      );
+    } finally {
+      if (vscode.window.activeTextEditor?.document.uri.fsPath === file) {
+        await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+      }
+      fs.rmSync(file, { force: true });
+      fs.rmdirSync(directory);
+      fs.rmdirSync(root);
+    }
+  }
+
+  it('embeds SQL across a command block and returns to YAML at the next key', async () => {
+    await checkComments('configs', 'ebuilder-sql-yaml', '--');
+  });
+
+  it('leaves command blocks outside SQL configs in YAML', async () => {
+    await checkComments('components', 'eBuilder.yaml', '#');
+  });
+});
+
 describe('SQL placeholder highlighting', () => {
   const content = [
     'command: |',
@@ -110,9 +171,10 @@ describe('SQL placeholder highlighting', () => {
     'other: ${EB_NAME:-fallback}',
   ].join('\n');
 
-  async function getTokens(file: string, language = 'eBuilder.yaml'): Promise<string[]> {
+  async function getTokens(file: string, language?: string): Promise<string[]> {
     const uri = vscode.Uri.parse(`untitled:/app/${file}`);
-    const doc = await vscode.languages.setTextDocumentLanguage(await vscode.workspace.openTextDocument(uri), language);
+    const openedDoc = await vscode.workspace.openTextDocument(uri);
+    const doc = language ? await vscode.languages.setTextDocumentLanguage(openedDoc, language) : openedDoc;
     const edit = new vscode.WorkspaceEdit();
     edit.replace(doc.uri, new vscode.Range(new vscode.Position(0, 0), doc.positionAt(doc.getText().length)), content);
     assert.ok(await vscode.workspace.applyEdit(edit));
@@ -134,6 +196,7 @@ describe('SQL placeholder highlighting', () => {
     const expected = ['${item_id}', '${items[0].name|String}', '${display name}', '${missing_id ?? 0}', '${escaped_id}'];
     assert.deepStrictEqual(await getTokens('configs/sql.orders.yaml'), expected);
     assert.deepStrictEqual(await getTokens('configs/sql.yml'), expected);
+    assert.deepStrictEqual(await getTokens('configs/sql.manual.yaml', 'eBuilder.yaml'), expected);
   });
 
   it('does not highlight placeholders outside eBuilder SQL config files', async () => {

@@ -1,0 +1,53 @@
+{
+  "name": "eBuilder SQL YAML",
+  "scopeName": "source.eBuilder.yaml.sql-config",
+  "patterns": [
+    { "include": "#command-block" },
+    { "include": "#command-inline" },
+    { "include": "source.eBuilder.yaml" }
+  ],
+  "repository": {
+    "command-block": {
+      "begin": "^([ ]*)(?:(-)([ ]+))?(command|\"command\"|'command')[ \\t]*(:)[ \\t]+(?:(\\|)|(>))(?:([1-9])([-+])?|([-+])([1-9])?)?([ \\t]+#.*)?[ \\t]*$",
+      "comment": "Require indentation past the key column, counting the optional sequence marker and its padding. An unmatched marker capture becomes an empty backreference.",
+      "while": "^(?=(?=\\2)\\1 |(?!\\2)\\1 \\3 |[ \\t]*$)",
+      "beginCaptures": {
+        "2": { "name": "punctuation.definition.block.sequence.item.yaml" },
+        "4": { "name": "entity.name.tag.yaml" },
+        "5": { "name": "punctuation.separator.key-value.mapping.yaml" },
+        "6": { "name": "keyword.control.flow.block-scalar.literal.yaml" },
+        "7": { "name": "keyword.control.flow.block-scalar.folded.yaml" },
+        "8": { "name": "constant.numeric.indentation-indicator.yaml" },
+        "9": { "name": "storage.modifier.chomping-indicator.yaml" },
+        "10": { "name": "storage.modifier.chomping-indicator.yaml" },
+        "11": { "name": "constant.numeric.indentation-indicator.yaml" },
+        "12": { "patterns": [{ "include": "source.eBuilder.yaml#comment" }] }
+      },
+      "contentName": "meta.embedded.block.sql",
+      "patterns": [{ "include": "#sql" }]
+    },
+    "command-inline": {
+      "match": "^[ ]*(?:(-)[ ]+)?(command|\"command\"|'command')[ \\t]*(:)[ \\t]+(?:(\")((?:[^\"\\\\\\r\\n]|\\\\.)*)(\")|(')((?:[^'\\r\\n]|'')*)(')|((?![-?:](?:[ \\t]|$))[^ \\t#|>\"'&*!\\[{].*?))(?=[ \\t]*(?:$|[ \\t]+#))",
+      "captures": {
+        "1": { "name": "punctuation.definition.block.sequence.item.yaml" },
+        "2": { "name": "entity.name.tag.yaml" },
+        "3": { "name": "punctuation.separator.key-value.mapping.yaml" },
+        "4": { "name": "punctuation.definition.string.begin.yaml" },
+        "5": { "name": "meta.embedded.inline.sql", "patterns": [{ "include": "#sql" }] },
+        "6": { "name": "punctuation.definition.string.end.yaml" },
+        "7": { "name": "punctuation.definition.string.begin.yaml" },
+        "8": { "name": "meta.embedded.inline.sql", "patterns": [{ "include": "#sql" }] },
+        "9": { "name": "punctuation.definition.string.end.yaml" },
+        "10": { "name": "meta.embedded.inline.sql", "patterns": [{ "include": "#sql" }] }
+      }
+    },
+    "sql": {
+      "patterns": [
+        { "include": "source.eBuilder.yaml#block-js-one-line-expression" },
+        { "include": "source.eBuilder.yaml#block-js-expression" },
+        { "include": "source.eBuilder.yaml#eb-symbol" },
+        { "include": "source.sql" }
+      ]
+    }
+  }
+}

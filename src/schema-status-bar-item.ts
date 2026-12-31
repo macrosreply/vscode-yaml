@@ -6,6 +6,7 @@ import type { ExtensionContext, TextEditor, StatusBarItem, QuickPickItem } from 
 import { ConfigurationTarget, window, commands, StatusBarAlignment, ThemeIcon, workspace, Uri } from 'vscode';
 import type { BaseLanguageClient } from 'vscode-languageclient';
 import { RequestType } from 'vscode-languageclient';
+import { SQL_YAML_LANGUAGE_ID } from './eBuilderYaml';
 
 type FileUri = string;
 type SchemaVersions = { [version: string]: string };
@@ -44,7 +45,7 @@ export let statusBarItem: StatusBarItem;
 let client: BaseLanguageClient;
 
 const noSchemaLabel = 'No JSON Schema';
-const yamlLanguages = new Set(['yaml', 'eBuilder.yaml']);
+const yamlLanguages = new Set(['yaml', 'eBuilder.yaml', SQL_YAML_LANGUAGE_ID]);
 const selectSchemaVersionButton = {
   iconPath: new ThemeIcon('versions'),
   tooltip: 'Select schema version',
