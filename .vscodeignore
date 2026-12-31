@@ -12,6 +12,8 @@ prettier*
 **/*.map
 .gitignore
 .github/**
+.agents/**
+AGENTS.md
 tsconfig.json
 vsc-extension-quickstart.md
 undefined/**
