@@ -8,8 +8,20 @@
 
 import type { CompletionList, ExtensionContext } from 'vscode';
 import { workspace, extensions, window, commands, Uri, languages, SemanticTokensBuilder, SemanticTokensLegend } from 'vscode';
-import type { BaseLanguageClient, LanguageClientOptions, ResponseError } from 'vscode-languageclient';
-import { DidChangeConfigurationNotification, NotificationType, RequestType, RevealOutputChannelOn } from 'vscode-languageclient';
+import type {
+  BaseLanguageClient,
+  DocumentFormattingRegistrationOptions,
+  LanguageClientOptions,
+  ResponseError,
+} from 'vscode-languageclient';
+import {
+  CancellationToken,
+  DidChangeConfigurationNotification,
+  DocumentFormattingRequest,
+  NotificationType,
+  RequestType,
+  RevealOutputChannelOn,
+} from 'vscode-languageclient';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { CUSTOM_SCHEMA_REQUEST, CUSTOM_CONTENT_REQUEST, SchemaExtensionAPI } from './schema-extension-api';
 import { joinPath } from './paths';
@@ -19,7 +31,7 @@ import { getConflictingExtensions, showUninstallConflictsNotification } from './
 import { TelemetryErrorHandler, TelemetryOutputChannel } from './telemetry';
 import { createJSONSchemaStatusBarItem } from './schema-status-bar-item';
 import { initializeRecommendation } from './recommendation';
-import { buildRootStyleVirtualContent, isInRootComponentStyle } from './eBuilderYaml';
+import { buildRootStyleVirtualContent, isInRootComponentStyle, SQL_YAML_LANGUAGE_ID } from './eBuilderYaml';
 import { applyAutoDisableSchemaDetection } from './autoDisableSchemaDetection';
 
 export interface ISchemaAssociations {
@@ -119,6 +131,7 @@ export async function startClient(
     documentSelector: [
       { language: 'yaml' },
       { language: 'eBuilder.yaml' },
+      { language: SQL_YAML_LANGUAGE_ID },
       { language: 'yaml-textmate' },
       { language: 'yaml-tmlanguage' },
       { language: 'ansible' },
@@ -140,11 +153,21 @@ export async function startClient(
       l10nPath,
     },
     middleware: {
+      handleRegisterCapability: async (params, next) => {
+        // The server explicitly registers its formatter for YAML language IDs.
+        for (const registration of params.registrations) {
+          if (registration.method === DocumentFormattingRequest.method) {
+            const options: DocumentFormattingRegistrationOptions | undefined = registration.registerOptions;
+            options?.documentSelector?.push({ language: SQL_YAML_LANGUAGE_ID });
+          }
+        }
+        await next(params, CancellationToken.None);
+      },
       workspace: {
         configuration: applyAutoDisableSchemaDetection,
       },
       provideCompletionItem: async (document, position, context, token, next) => {
-        if (document.languageId !== 'eBuilder.yaml') {
+        if (document.languageId !== 'eBuilder.yaml' && document.languageId !== SQL_YAML_LANGUAGE_ID) {
           return next(document, position, context, token);
         }
         const originalUri = document.uri.toString(true);
@@ -179,9 +202,10 @@ export async function startClient(
   const schemaExtensionAPI = new SchemaExtensionAPI(client);
 
   const sqlVariableLegend = new SemanticTokensLegend(['variable']);
+  const sqlConfigPattern = '**/configs/{sql,sql.*}.{yml,yaml}';
   context.subscriptions.push(
     languages.registerDocumentSemanticTokensProvider(
-      { language: 'eBuilder.yaml', pattern: '**/configs/{sql,sql.*}.{yml,yaml}' },
+      ['eBuilder.yaml', SQL_YAML_LANGUAGE_ID].map((language) => ({ language, pattern: sqlConfigPattern })),
       {
         provideDocumentSemanticTokens(document, token) {
           const builder = new SemanticTokensBuilder(sqlVariableLegend);

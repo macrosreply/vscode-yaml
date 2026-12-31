@@ -41,6 +41,7 @@
   },
   "activationEvents": [
     "workspaceContains:./package.ya?ml",
+    "onLanguage:ebuilder-sql-yaml",
     "onLanguage:yaml",
     "onLanguage:yaml-textmate",
     "onLanguage:yaml-tmlanguage",
@@ -84,6 +85,16 @@
         "configuration": "./language-configuration.json"
       },
       {
+        "id": "ebuilder-sql-yaml",
+        "aliases": [
+          "eBuilder SQL YAML"
+        ],
+        "filenamePatterns": [
+          "**/configs/{sql,sql.*}.{yml,yaml}"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
         "id": "yaml",
         "configuration": "./language-configuration.json"
       }
@@ -99,6 +110,20 @@
           "meta.embedded.block.javascript": "javascript",
           "meta.embedded.block.less": "less",
           "meta.embedded.block.css": "css"
+        }
+      },
+      {
+        "language": "ebuilder-sql-yaml",
+        "scopeName": "source.eBuilder.yaml.sql-config",
+        "path": "./syntaxes/sql-config.tmLanguage.json",
+        "embeddedLanguages": {
+          "source.js": "javascript",
+          "source.css": "css",
+          "meta.embedded.block.javascript": "javascript",
+          "meta.embedded.block.less": "less",
+          "meta.embedded.block.css": "css",
+          "meta.embedded.block.sql": "sql",
+          "meta.embedded.inline.sql": "sql"
         }
       }
     ],
@@ -341,6 +366,9 @@
           "strings": true
         },
         "editor.autoIndent": "keep"
+      },
+      "[ebuilder-sql-yaml]": {
+        "editor.defaultFormatter": "redhat.vscode-yaml"
       }
     }
   },

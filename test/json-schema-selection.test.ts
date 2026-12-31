@@ -86,7 +86,7 @@ describe('Status bar should work in multiple different scenarios', () => {
     expect(statusBar.show).calledOnce;
   });
 
-  for (const languageId of ['yaml', 'eBuilder.yaml']) {
+  for (const languageId of ['yaml', 'eBuilder.yaml', 'ebuilder-sql-yaml']) {
     it(`Should update status bar on active ${languageId} document change`, async () => {
       const context: vscode.ExtensionContext = {
         subscriptions: [],
