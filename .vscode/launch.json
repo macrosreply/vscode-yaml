@@ -10,7 +10,7 @@
       "args": ["--extensionDevelopmentPath=${workspaceRoot}"],
       "sourceMaps": true,
       "outFiles": ["${workspaceRoot}/dist/**/*.js"],
-      "preLaunchTask": "compile typescript",
+      "preLaunchTask": "compile webpack",
       "env": {
         "DEBUG_VSCODE_YAML":"true",
         "VSCODE_REDHAT_TELEMETRY_DEBUG":"true"

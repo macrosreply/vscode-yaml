@@ -7,6 +7,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { sleep } from './helper';
 
 describe('Language configuration', () => {
   for (const [content, column, expected] of [
@@ -67,5 +68,77 @@ describe('Language configuration', () => {
     assert.ok(increaseIndentPattern.test('- &item.v2'));
     assert.ok(!increaseIndentPattern.test('key: value'));
     assert.ok(!increaseIndentPattern.test('- item'));
+  });
+
+  for (const language of ['eBuilder.yaml', 'yaml']) {
+    it(`formats ${language} by default`, async () => {
+      const doc = await vscode.workspace.openTextDocument({ language, content: 'values: [one,two]\n' });
+      assert.strictEqual(vscode.workspace.getConfiguration('yaml', doc).inspect('format.enable')?.defaultValue, true);
+
+      const deadline = Date.now() + 5000;
+      let edits: vscode.TextEdit[] | undefined;
+      do {
+        edits = await vscode.commands.executeCommand<vscode.TextEdit[]>('vscode.executeFormatDocumentProvider', doc.uri, {
+          tabSize: 2,
+          insertSpaces: true,
+        });
+        if (edits?.length) {
+          break;
+        }
+        await sleep(100);
+      } while (Date.now() < deadline);
+
+      assert.ok(edits?.length, `No formatting edits were returned for ${language}`);
+      const edit = new vscode.WorkspaceEdit();
+      edit.set(doc.uri, edits);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.strictEqual(doc.getText(), 'values: [one, two]\n');
+    });
+  }
+});
+
+describe('SQL placeholder highlighting', () => {
+  const content = [
+    'command: |',
+    '  WHERE id = ${item_id} AND name = ${items[0].name|String}',
+    'check: "${display name}"',
+    'fallback: ${missing_id ?? 0}',
+    'escaped: \\${escaped_id}',
+    'macro: ${$EB_ENV(EB_NAME)}',
+    'expression: ${{ data.id }}',
+    'incomplete: ${item_id',
+    'other: ${EB_NAME:-fallback}',
+  ].join('\n');
+
+  async function getTokens(file: string, language = 'eBuilder.yaml'): Promise<string[]> {
+    const uri = vscode.Uri.parse(`untitled:/app/${file}`);
+    const doc = await vscode.languages.setTextDocumentLanguage(await vscode.workspace.openTextDocument(uri), language);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(doc.uri, new vscode.Range(new vscode.Position(0, 0), doc.positionAt(doc.getText().length)), content);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+
+    const tokens = await vscode.commands.executeCommand<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', doc.uri);
+    const result: string[] = [];
+    let line = 0;
+    let column = 0;
+    const data = tokens?.data ?? [];
+    for (let i = 0; i < data.length; i += 5) {
+      line += data[i];
+      column = data[i + 1] + (data[i] === 0 ? column : 0);
+      result.push(doc.getText(new vscode.Range(line, column, line, column + data[i + 2])));
+    }
+    return result;
+  }
+
+  it('highlights complete variables in SQL config scalars', async () => {
+    const expected = ['${item_id}', '${items[0].name|String}', '${display name}', '${missing_id ?? 0}', '${escaped_id}'];
+    assert.deepStrictEqual(await getTokens('configs/sql.orders.yaml'), expected);
+    assert.deepStrictEqual(await getTokens('configs/sql.yml'), expected);
+  });
+
+  it('does not highlight placeholders outside eBuilder SQL config files', async () => {
+    assert.deepStrictEqual(await getTokens('components/sql.orders.yaml'), []);
+    assert.deepStrictEqual(await getTokens('configs/sqlx.yaml'), []);
+    assert.deepStrictEqual(await getTokens('configs/sql.standard.yaml', 'yaml'), []);
   });
 });

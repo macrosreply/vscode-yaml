@@ -7,7 +7,7 @@
 'use strict';
 
 import type { CompletionList, ExtensionContext } from 'vscode';
-import { workspace, extensions, window, commands, Uri } from 'vscode';
+import { workspace, extensions, window, commands, Uri, languages, SemanticTokensBuilder, SemanticTokensLegend } from 'vscode';
 import type { BaseLanguageClient, LanguageClientOptions, ResponseError } from 'vscode-languageclient';
 import { DidChangeConfigurationNotification, NotificationType, RequestType, RevealOutputChannelOn } from 'vscode-languageclient';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -178,6 +178,28 @@ export async function startClient(
 
   const schemaExtensionAPI = new SchemaExtensionAPI(client);
 
+  const sqlVariableLegend = new SemanticTokensLegend(['variable']);
+  context.subscriptions.push(
+    languages.registerDocumentSemanticTokensProvider(
+      { language: 'eBuilder.yaml', pattern: '**/configs/{sql,sql.*}.{yml,yaml}' },
+      {
+        provideDocumentSemanticTokens(document, token) {
+          const builder = new SemanticTokensBuilder(sqlVariableLegend);
+          for (const match of document
+            .getText()
+            .matchAll(/\$\{[ \t]*[\p{L}\p{N}_.[\]-]+(?:[ \t]+[\p{L}\p{N}_.[\]-]+)*(?:\|\w+)*[ \t]*(?:\?\?[^{}\r\n]*)?\}/gu)) {
+            if (token.isCancellationRequested) {
+              return;
+            }
+            const start = document.positionAt(match.index);
+            builder.push(start.line, start.character, match[0].length, 0);
+          }
+          return builder.build();
+        },
+      },
+      sqlVariableLegend
+    )
+  );
   context.subscriptions.push(
     workspace.registerTextDocumentContentProvider(
       'json-schema',
