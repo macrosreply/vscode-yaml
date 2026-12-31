@@ -56,6 +56,9 @@
 					"include": "#prototype"
 				},
 				{
+					"include": "#eb-symbol"
+				},
+				{
 					"include": "#block-scalar"
 				},
 				{
@@ -160,7 +163,10 @@
               "include": "#block-js-expression"
             },
             {
-              "match": ".+",
+              "include": "#eb-symbol"
+            },
+            {
+              "match": "(?:(?!\\$\\{\\s*\\$?EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b|\\{\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b|\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\([^)\\n\\'\"}]*\\)\\}).)+",
               "name": "string.unquoted.block.yaml"
             }
           ]
@@ -247,6 +253,53 @@
 				}
 			]
 		},
+		"eb-symbol": {
+			"comment": "eBuilder engine symbols such as ${$EB_ENV(EB_NAME, default)}; malformed wrappers are marked invalid",
+			"patterns": [
+				{
+					"match": "(\\$\\{)(\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT))(\\()([^,)\\n]+)(?:(,)([^)\\n]*))?(\\))(\\})",
+					"name": "meta.eb-symbol.eBuilder",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.template-expression.begin.eBuilder"
+						},
+						"2": {
+							"name": "support.function.eb-symbol.eBuilder"
+						},
+						"3": {
+							"name": "punctuation.definition.parameters.begin.eBuilder"
+						},
+						"4": {
+							"name": "variable.other.constant.eb-symbol.eBuilder"
+						},
+						"5": {
+							"name": "punctuation.separator.parameter.eBuilder"
+						},
+						"6": {
+							"name": "string.unquoted.default-value.eBuilder"
+						},
+						"7": {
+							"name": "punctuation.definition.parameters.end.eBuilder"
+						},
+						"8": {
+							"name": "punctuation.definition.template-expression.end.eBuilder"
+						}
+					}
+				},
+				{
+					"match": "\\$\\{\\s*\\$?EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b(?:\\s*\\([^)\\n\\'\"}]*\\)?)?\\}?",
+					"name": "invalid.illegal.eb-symbol.eBuilder"
+				},
+				{
+					"match": "(?<!\\$)\\{\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b(?:\\([^)\\n\\'\"}]*\\)?)?\\}?",
+					"name": "invalid.illegal.eb-symbol.eBuilder"
+				},
+				{
+					"match": "(?<!\\{)\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\([^)\\n\\'\"}]*\\)\\}",
+					"name": "invalid.illegal.eb-symbol.eBuilder"
+				}
+			]
+		},
 		"flow-alias": {
 			"captures": {
 				"1": {
@@ -305,6 +358,9 @@
 			"patterns": [
 				{
 					"include": "#prototype"
+				},
+				{
+					"include": "#eb-symbol"
 				},
 				{
 					"include": "#flow-alias"
@@ -424,6 +480,9 @@
 			"name": "string.quoted.double.yaml",
 			"patterns": [
 				{
+					"include": "#eb-symbol"
+				},
+				{
 					"match": "\\\\([0abtnvfre \"/\\\\N_Lp]|x\\d\\d|u\\d{4}|U\\d{8})",
 					"name": "constant.character.escape.yaml"
 				},
@@ -483,7 +542,10 @@
               "include": "#one-line-js-expression"
             },
             {
-              "match": ".+",
+              "include": "#eb-symbol"
+            },
+            {
+              "match": "(?:(?!\\$\\{\\s*\\$?EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b|\\{\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\b|\\$EB_(?:ENV_ESCAPE_QUOTES|ENV_LIST_QUOTE|ENV_LIST|QUOTE_ENV|ENV|CONSTANT)\\([^)\\n\\'\"}]*\\)\\}).)+",
               "name": "string.unquoted.plain.out.yaml"
             }
           ]
@@ -529,6 +591,9 @@
 			},
 			"name": "string.quoted.single.yaml",
 			"patterns": [
+				{
+					"include": "#eb-symbol"
+				},
 				{
 					"match": "''",
 					"name": "constant.character.escape.single-quoted.yaml"
