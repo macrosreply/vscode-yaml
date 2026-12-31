@@ -37,6 +37,8 @@ Schema validation supports JSON Schema `draft-04`, `draft-07`, `2019-09`, and `2
 
 *Auto completion and hover content are schema-driven. See [Associating schemas](#associating-schemas) for configuration details.*
 
+In eBuilder YAML mode, SQL config files (`configs/sql.yml`, `configs/sql.<name>.yml`, and their `.yaml` variants) highlight variable placeholders such as `${variable_name}` and `${items[0].id}` when semantic highlighting is enabled. If your theme doesn't enable it, set `editor.semanticHighlighting.enabled` to `true` in VS Code.
+
 ## Extension settings
 
 The following settings are supported:
