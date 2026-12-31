@@ -69,7 +69,10 @@ export interface ISchemaCollector {
 class SchemaCollector implements ISchemaCollector {
   public schemas: IApplicableSchema[] = [];
 
-  constructor(private readonly focusOffset = -1, private readonly exclude: ASTNode = null) {}
+  constructor(
+    private readonly focusOffset = -1,
+    private readonly exclude: ASTNode = null
+  ) {}
 
   public add(schema: IApplicableSchema): void {
     this.schemas.push(schema);
@@ -118,7 +121,8 @@ export const formats: Record<string, { errorMessage: string; pattern: RegExp }> 
   },
   'date-time': {
     errorMessage: l10n.t('String is not a RFC3339 date-time.'),
-    pattern: /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)(\.[0-9]+)?(Z|(\+|-)([01][0-9]|2[0-3]):([0-5][0-9]))$/i,
+    pattern:
+      /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)(\.[0-9]+)?(Z|(\+|-)([01][0-9]|2[0-3]):([0-5][0-9]))$/i,
   },
   date: {
     errorMessage: l10n.t('String is not a RFC3339 date.'),
@@ -130,7 +134,8 @@ export const formats: Record<string, { errorMessage: string; pattern: RegExp }> 
   },
   email: {
     errorMessage: l10n.t('String is not an e-mail address.'),
-    pattern: /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/,
+    pattern:
+      /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/,
   },
   ipv4: {
     errorMessage: l10n.t('String does not match IPv4 format.'),
@@ -411,9 +416,7 @@ export abstract class BaseValidator {
    * - Draft07+: numeric exclusiveMinimum/exclusiveMaximum
    * - Draft04: boolean exclusiveMinimum/exclusiveMaximum that modify minimum/maximum
    */
-  protected abstract getNumberLimits(
-    schema: JSONSchema
-  ): {
+  protected abstract getNumberLimits(schema: JSONSchema): {
     minimum?: number;
     maximum?: number;
     exclusiveMinimum?: number;
@@ -1396,7 +1399,7 @@ export abstract class BaseValidator {
       const child = seenKeys[propertyName];
       if (!child) continue;
 
-      let propertyNode: PropertyASTNode | ASTNode = child.type === 'property' ? child : child.parent ?? child;
+      let propertyNode: PropertyASTNode | ASTNode = child.type === 'property' ? child : (child.parent ?? child);
       if (propertyNode.type === 'object') {
         propertyNode = (propertyNode as ObjectASTNode).properties[0] ?? propertyNode;
       }
@@ -1616,7 +1619,6 @@ export function asSchema(schema: JSONSchemaRef): JSONSchema | undefined {
 
   if (typeof schema !== 'object') {
     // Keep legacy behavior: warn and coerce
-    // eslint-disable-next-line no-console
     console.warn(`Wrong schema: ${JSON.stringify(schema)}, it MUST be an Object or Boolean`);
     return { type: schema as string };
   }

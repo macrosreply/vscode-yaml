@@ -15,12 +15,18 @@ describe('Tests for schema provider feature', () => {
   const hoverUri = getDocUri('hover/basic.yaml');
   const schemaProviderUri = getDocUri('completion/schemaProvider.yaml');
 
+  after(async function () {
+    const client = await activate(undefined);
+    client._customSchemaContributors = {};
+  });
+
   it('completion, hover, and validation work with registered contributor schema', async () => {
     const client = await activate(docUri);
     client._customSchemaContributors = {};
     client.registerContributor(SCHEMA, onRequestSchema1URI, onRequestSchema1Content);
     await testCompletion(docUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'version',
           kind: 9,
@@ -68,6 +74,7 @@ describe('Tests for schema provider feature', () => {
 
     await testCompletion(docUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'apple',
           kind: 9,
@@ -146,6 +153,7 @@ describe('Tests for schema provider feature', () => {
 
     await testCompletion(docUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'apple',
           kind: 9,

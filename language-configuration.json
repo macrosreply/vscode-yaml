@@ -37,8 +37,8 @@
     }
   },
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*.*(:|-) ?(&amp;\\w+)?(\\{[^}\"']*|\\([^)\"']*)?$",
+    "increaseIndentPattern": "^\\s*.*(:|-) ?(&[^\\s,\\[\\]{}]+)?(\\{[^}\"']*|\\([^)\"']*)?$",
     "decreaseIndentPattern": "^\\s+\\}$"
   },
-  "wordPattern": "(^.?[^\\s]+)+|([^\\s\n={[][\\w\\-\\./$%&*:\"']+)"
+  "wordPattern": "[^\\s\\[\\]{}:,\"']+(?:[:'][^\\s\\[\\]{}:,\"']+)*"
 }

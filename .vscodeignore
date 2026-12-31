@@ -11,6 +11,7 @@ Jenkinsfile
 prettier*
 **/*.map
 .gitignore
+eslint.config.mjs
 .github/**
 .agents/**
 AGENTS.md
@@ -23,7 +24,12 @@ CONTRIBUTING.md
 **/**.vsix
 **/**.tar.gz
 test-resources
-!node_modules/prettier/index.js
-!node_modules/prettier/third-party.js
-!node_modules/prettier/parser-yaml.js
+!node_modules/prettier/package.json
+!node_modules/prettier/LICENSE
+!node_modules/prettier/THIRD-PARTY-NOTICES.md
+!node_modules/prettier/index.cjs
+!node_modules/prettier/index.mjs
+!node_modules/prettier/doc.js
+!node_modules/prettier/doc.mjs
+!node_modules/prettier/plugins/*.mjs
 smoke-test

@@ -1,4 +1,3 @@
-/* eslint-disable prettier/prettier */
 /*---------------------------------------------------------------------------------------------
  *  Copyright (c) Red Hat, Inc. All rights reserved.
  *  Copyright (c) Adam Voss. All rights reserved.
@@ -7,22 +6,21 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
-import { workspace, ExtensionContext, extensions, window, commands, Uri, CompletionList } from 'vscode';
-import {
-  CommonLanguageClient,
-  LanguageClientOptions,
-  NotificationType,
-  RequestType,
-  RevealOutputChannelOn,
-} from 'vscode-languageclient';
+import type { CompletionList, ExtensionContext } from 'vscode';
+import { workspace, extensions, window, commands, Uri } from 'vscode';
+import type { BaseLanguageClient, LanguageClientOptions, ResponseError } from 'vscode-languageclient';
+import { DidChangeConfigurationNotification, NotificationType, RequestType, RevealOutputChannelOn } from 'vscode-languageclient';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 import { CUSTOM_SCHEMA_REQUEST, CUSTOM_CONTENT_REQUEST, SchemaExtensionAPI } from './schema-extension-api';
 import { joinPath } from './paths';
-import { getJsonSchemaContent, IJSONSchemaCache, JSONSchemaDocumentContentProvider } from './json-schema-content-provider';
+import type { IJSONSchemaCache } from './json-schema-content-provider';
+import { getJsonSchemaContent, JSONSchemaDocumentContentProvider } from './json-schema-content-provider';
 import { getConflictingExtensions, showUninstallConflictsNotification } from './extensionConflicts';
 import { TelemetryErrorHandler, TelemetryOutputChannel } from './telemetry';
 import { createJSONSchemaStatusBarItem } from './schema-status-bar-item';
 import { initializeRecommendation } from './recommendation';
 import { buildRootStyleVirtualContent, isInRootComponentStyle } from './eBuilderYaml';
+import { applyAutoDisableSchemaDetection } from './autoDisableSchemaDetection';
 
 export interface ISchemaAssociations {
   [pattern: string]: string[];
@@ -45,7 +43,6 @@ namespace StorageIds {
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace SchemaAssociationNotification {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   export const type: NotificationType<ISchemaAssociations | ISchemaAssociation[]> = new NotificationType(
     'json/schemaAssociations'
   );
@@ -53,19 +50,18 @@ namespace SchemaAssociationNotification {
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace VSCodeContentRequestRegistration {
-  // eslint-disable-next-line @typescript-eslint/ban-types
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   export const type: NotificationType<{}> = new NotificationType('yaml/registerContentRequest');
 }
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace VSCodeContentRequest {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  export const type: RequestType<string, string, any> = new RequestType('vscode/content');
+  export const type: RequestType<string, string, ResponseError<undefined>> = new RequestType('vscode/content');
 }
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace FSReadFile {
-  // eslint-disable-next-line @typescript-eslint/ban-types
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   export const type: RequestType<string, string, {}> = new RequestType('fs/readFile');
 }
 
@@ -73,13 +69,12 @@ export const FSReadUriType: RequestType<string, string, unknown> = new RequestTy
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace DynamicCustomSchemaRequestRegistration {
-  // eslint-disable-next-line @typescript-eslint/ban-types
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   export const type: NotificationType<{}> = new NotificationType('yaml/registerCustomSchemaRequest');
 }
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 namespace ResultLimitReachedNotification {
-  // eslint-disable-next-line @typescript-eslint/ban-types
   export const type: NotificationType<string> = new NotificationType('yaml/resultLimitReached');
 }
 
@@ -89,7 +84,7 @@ export namespace SchemaSelectionRequests {
   export const schemaStoreInitialized: NotificationType<void> = new NotificationType('yaml/schema/store/initialized');
 }
 
-let client: CommonLanguageClient;
+let client: BaseLanguageClient;
 
 const lsName = 'YAML Support';
 
@@ -97,7 +92,7 @@ export type LanguageClientConstructor = (
   name: string,
   description: string,
   clientOptions: LanguageClientOptions
-) => CommonLanguageClient;
+) => BaseLanguageClient;
 
 export interface RuntimeEnvironment {
   readonly telemetry: TelemetryService;
@@ -109,14 +104,14 @@ export interface TelemetryService {
   sendStartupEvent(): Promise<void>;
 }
 
-export function startClient(
+export async function startClient(
   context: ExtensionContext,
   newLanguageClient: LanguageClientConstructor,
   runtime: RuntimeEnvironment
-): SchemaExtensionAPI {
+): Promise<SchemaExtensionAPI> {
   const virtualDocumentContents = new Map<string, string>();
   const telemetryErrorHandler = new TelemetryErrorHandler(runtime.telemetry, lsName, 4);
-  const outputChannel = window.createOutputChannel(lsName);
+  const outputChannel = window.createOutputChannel(lsName, { log: true });
   const l10nPath = context.asAbsolutePath('./dist/l10n');
   // Options to control the language client
   const clientOptions: LanguageClientOptions = {
@@ -136,52 +131,53 @@ export function startClient(
     ],
     synchronize: {
       // Notify the server about file changes to YAML and JSON files contained in the workspace
-      fileEvents: [workspace.createFileSystemWatcher('**/*.?(e)y?(a)ml'), workspace.createFileSystemWatcher('**/*.json')],
+      fileEvents: [workspace.createFileSystemWatcher('{**/*.json,**/*.yaml,**/*.eyaml,**/*.yml}')],
     },
     revealOutputChannelOn: RevealOutputChannelOn.Never,
     errorHandler: telemetryErrorHandler,
     outputChannel: new TelemetryOutputChannel(outputChannel, runtime.telemetry),
-    // Follow https://code.visualstudio.com/api/language-extensions/embedded-languages#request-forwarding-sample
+    initializationOptions: {
+      l10nPath,
+    },
     middleware: {
+      workspace: {
+        configuration: applyAutoDisableSchemaDetection,
+      },
       provideCompletionItem: async (document, position, context, token, next) => {
-        // If not in any special block, do not perform request forwarding
-        if (!isInRootComponentStyle(document, document.offsetAt(position), runtime.telemetry)) {
-          return await next(document, position, context, token);
+        if (document.languageId !== 'eBuilder.yaml') {
+          return next(document, position, context, token);
+        }
+        const originalUri = document.uri.toString(true);
+        const yamlDocument = TextDocument.create(originalUri, document.languageId, document.version, document.getText());
+        const offset = document.offsetAt(position);
+        if (!isInRootComponentStyle(yamlDocument, offset, runtime.telemetry)) {
+          return next(document, position, context, token);
         }
 
-        const originalUri = document.uri.toString(true);
-        virtualDocumentContents.set(
-          originalUri,
-          buildRootStyleVirtualContent(document, document.offsetAt(position), runtime.telemetry)
-        );
-
-        const vdocUriString = `embedded-content://less/${encodeURIComponent(originalUri)}.less`;
-        const vdocUri = Uri.parse(vdocUriString);
-        const result = await commands.executeCommand<CompletionList>(
+        // The first virtual document can trigger LESS activation after completion has already run.
+        await extensions.getExtension('vscode.css-language-features')?.activate();
+        virtualDocumentContents.set(originalUri, buildRootStyleVirtualContent(yamlDocument, offset, runtime.telemetry));
+        const vdocUri = Uri.from({
+          scheme: 'embedded-content',
+          authority: 'less',
+          path: `/${encodeURIComponent(originalUri)}.less`,
+          query: String(yamlDocument.version),
+        });
+        return commands.executeCommand<CompletionList>(
           'vscode.executeCompletionItemProvider',
           vdocUri,
           position,
           context.triggerCharacter
         );
-
-        return result;
       },
-    },
-    initializationOptions: {
-      l10nPath,
     },
   };
 
   // Create the language client and start it
   client = newLanguageClient('eBuilder.yaml', lsName, clientOptions);
 
-  const disposable = client.start();
-
   const schemaExtensionAPI = new SchemaExtensionAPI(client);
 
-  // Push the disposable to the context's subscriptions so that the
-  // client can be deactivated on extension deactivation
-  context.subscriptions.push(disposable);
   context.subscriptions.push(
     workspace.registerTextDocumentContentProvider(
       'json-schema',
@@ -191,7 +187,6 @@ export function startClient(
   context.subscriptions.push(
     workspace.registerTextDocumentContentProvider('embedded-content', {
       provideTextDocumentContent: (uri) => {
-        // TODO: support .less and .js
         // Remove leading `/` and ending `.less` to get original URI
         const originalUri = uri.path.slice(1).slice(0, -5);
         const decodedUri = decodeURIComponent(originalUri);
@@ -199,6 +194,9 @@ export function startClient(
         return virtualDocumentContents.get(decodedUri);
       },
     })
+  );
+  context.subscriptions.push(
+    workspace.onDidCloseTextDocument((document) => virtualDocumentContents.delete(document.uri.toString(true)))
   );
 
   context.subscriptions.push(
@@ -208,88 +206,98 @@ export function startClient(
   );
 
   findConflicts();
-  client
-    .onReady()
-    .then(() => {
-      // Send a notification to the server with any YAML schema associations in all extensions
-      client.sendNotification(SchemaAssociationNotification.type, getSchemaAssociations());
+  // If the server asks for custom schema content, get it and send it back
+  client.onRequest(CUSTOM_SCHEMA_REQUEST, (resource: string) => {
+    return schemaExtensionAPI.requestCustomSchema(resource);
+  });
+  client.onRequest(CUSTOM_CONTENT_REQUEST, (uri: string) => {
+    return schemaExtensionAPI.requestCustomSchemaContent(uri);
+  });
+  client.onRequest(VSCodeContentRequest.type, (uri: string) => {
+    return getJsonSchemaContent(uri, runtime.schemaCache);
+  });
+  client.onRequest(FSReadFile.type, async (fsPath: string) => {
+    try {
+      const uint8array = await workspace.fs.readFile(Uri.file(fsPath));
+      return new TextDecoder().decode(uint8array);
+    } catch {
+      const workspaceFolderBasedPath = workspace.workspaceFolders[0].uri.with({ path: fsPath });
+      const uint8array = await workspace.fs.readFile(workspaceFolderBasedPath);
+      return new TextDecoder().decode(uint8array);
+    }
+  });
+  client.onRequest(FSReadUriType, async (uri: string) => {
+    try {
+      const parsedUri = Uri.parse(uri);
+      const uint8array = await workspace.fs.readFile(parsedUri);
+      return new TextDecoder().decode(uint8array);
+    } catch (e) {
+      window.showErrorMessage(`Error while retrieving content of '${uri}': ${e}`);
+    }
+  });
 
-      // If the extensions change, fire this notification again to pick up on any association changes
-      extensions.onDidChange(() => {
+  // Adapted from:
+  // https://github.com/microsoft/vscode/blob/94c9ea46838a9a619aeafb7e8afd1170c967bb55/extensions/json-language-features/client/src/jsonClient.ts#L305-L318
+  client.onNotification(ResultLimitReachedNotification.type, async (message) => {
+    const shouldPrompt = context.globalState.get<boolean>(StorageIds.maxItemsExceededInformation) !== false;
+    if (shouldPrompt) {
+      const ok = 'Ok';
+      const openSettings = 'Open Settings';
+      const neverAgain = "Don't Show Again";
+      const pick = await window.showInformationMessage(
+        `${message}\nUse setting '${SettingIds.maxItemsComputed}' to configure the limit.`,
+        ok,
+        openSettings,
+        neverAgain
+      );
+      if (pick === neverAgain) {
+        await context.globalState.update(StorageIds.maxItemsExceededInformation, false);
+      } else if (pick === openSettings) {
+        await commands.executeCommand('workbench.action.openSettings', SettingIds.maxItemsComputed);
+      }
+    }
+  });
+
+  client.onNotification(SchemaSelectionRequests.schemaStoreInitialized, () => {
+    createJSONSchemaStatusBarItem(context, client);
+  });
+
+  try {
+    await client.start();
+
+    // Send a notification to the server with any YAML schema associations in all extensions
+    client.sendNotification(SchemaAssociationNotification.type, getSchemaAssociations());
+
+    // If the extensions change, fire this notification again to pick up on any association changes
+    context.subscriptions.push(
+      extensions.onDidChange(async () => {
+        client.sendNotification(DidChangeConfigurationNotification.type, { settings: null });
         client.sendNotification(SchemaAssociationNotification.type, getSchemaAssociations());
         findConflicts();
-      });
-      // Tell the server that the client is ready to provide custom schema content
-      client.sendNotification(DynamicCustomSchemaRequestRegistration.type);
-      // Tell the server that the client supports schema requests sent directly to it
-      client.sendNotification(VSCodeContentRequestRegistration.type);
-      // Tell the server that the client supports schema selection requests
-      client.sendNotification(SchemaSelectionRequests.type);
-      // If the server asks for custom schema content, get it and send it back
-      client.onRequest(CUSTOM_SCHEMA_REQUEST, (resource: string) => {
-        // TODO: return custom schema here
-        return schemaExtensionAPI.requestCustomSchema(resource);
-      });
-      client.onRequest(CUSTOM_CONTENT_REQUEST, (uri: string) => {
-        return schemaExtensionAPI.requestCustomSchemaContent(uri);
-      });
-      client.onRequest(VSCodeContentRequest.type, (uri: string) => {
-        return getJsonSchemaContent(uri, runtime.schemaCache);
-      });
-      client.onRequest(FSReadFile.type, async (fsPath: string) => {
-        try {
-          const uint8array = await workspace.fs.readFile(Uri.file(fsPath));
-          return new TextDecoder().decode(uint8array);
-        } catch {
-          const workspaceFolderBasedPath = workspace.workspaceFolders[0].uri.with({ path: fsPath });
-          const uint8array = await workspace.fs.readFile(workspaceFolderBasedPath);
-          return new TextDecoder().decode(uint8array);
-        }
-      });
-      client.onRequest(FSReadUriType, async (uri: string) => {
-        try {
-          const parsedUri = Uri.parse(uri);
-          const uint8array = await workspace.fs.readFile(parsedUri);
-          return new TextDecoder().decode(uint8array);
-        } catch (e) {
-          window.showErrorMessage(`Error while retrieving content of '${uri}': ${e}`);
-        }
-      });
+      })
+    );
+    // Tell the server that the client is ready to provide custom schema content
+    client.sendNotification(DynamicCustomSchemaRequestRegistration.type);
+    // Tell the server that the client supports schema requests sent directly to it
+    client.sendNotification(VSCodeContentRequestRegistration.type);
+    // Tell the server that the client supports schema selection requests
+    client.sendNotification(SchemaSelectionRequests.type);
 
-      sendStartupTelemetryEvent(runtime.telemetry, true);
-      // Adapted from:
-      // https://github.com/microsoft/vscode/blob/94c9ea46838a9a619aeafb7e8afd1170c967bb55/extensions/json-language-features/client/src/jsonClient.ts#L305-L318
-      client.onNotification(ResultLimitReachedNotification.type, async (message) => {
-        const shouldPrompt = context.globalState.get<boolean>(StorageIds.maxItemsExceededInformation) !== false;
-        if (shouldPrompt) {
-          const ok = 'Ok';
-          const openSettings = 'Open Settings';
-          const neverAgain = "Don't Show Again";
-          const pick = await window.showInformationMessage(
-            `${message}\nUse setting '${SettingIds.maxItemsComputed}' to configure the limit.`,
-            ok,
-            openSettings,
-            neverAgain
-          );
-          if (pick === neverAgain) {
-            await context.globalState.update(StorageIds.maxItemsExceededInformation, false);
-          } else if (pick === openSettings) {
-            await commands.executeCommand('workbench.action.openSettings', SettingIds.maxItemsComputed);
-          }
-        }
-      });
+    sendStartupTelemetryEvent(runtime.telemetry, true);
 
-      client.onNotification(SchemaSelectionRequests.schemaStoreInitialized, () => {
-        createJSONSchemaStatusBarItem(context, client);
-      });
-
-      initializeRecommendation(context);
-    })
-    .catch((err) => {
-      sendStartupTelemetryEvent(runtime.telemetry, false, err);
-    });
+    initializeRecommendation(context);
+  } catch (err) {
+    sendStartupTelemetryEvent(runtime.telemetry, false, err);
+  }
 
   return schemaExtensionAPI;
+}
+
+export function deactivate(): Thenable<void> | undefined {
+  if (!client) {
+    return undefined;
+  }
+  return client.stop();
 }
 
 /**

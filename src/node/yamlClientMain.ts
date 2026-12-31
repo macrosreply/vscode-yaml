@@ -3,14 +3,18 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { ExtensionContext } from 'vscode';
-import { startClient, LanguageClientConstructor, RuntimeEnvironment } from '../extension';
-import { ServerOptions, TransportKind, LanguageClientOptions, LanguageClient } from 'vscode-languageclient/node';
+import type { ExtensionContext } from 'vscode';
+import type { LanguageClientConstructor, RuntimeEnvironment } from '../extension';
+import { startClient } from '../extension';
+import type { ServerOptions, LanguageClientOptions } from 'vscode-languageclient/node';
+import { TransportKind, LanguageClient } from 'vscode-languageclient/node';
 
-import { SchemaExtensionAPI } from '../schema-extension-api';
+import type { SchemaExtensionAPI } from '../schema-extension-api';
 
 import { getRedHatService } from '@redhat-developer/vscode-redhat-telemetry';
 import { JSONSchemaCache } from '../json-schema-cache';
+
+export { deactivate } from '../extension';
 
 // this method is called when vs code is activated
 export async function activate(context: ExtensionContext): Promise<SchemaExtensionAPI> {
@@ -19,7 +23,7 @@ export async function activate(context: ExtensionContext): Promise<SchemaExtensi
 
   let serverModule: string;
   if (startedFromSources()) {
-    serverModule = context.asAbsolutePath('../yaml-language-server/out/server/src/server.js');
+    serverModule = context.asAbsolutePath('../yaml-language-server/out/src/server.js');
   } else {
     // The YAML language server is implemented in node
     serverModule = context.asAbsolutePath('./dist/languageserver.js');

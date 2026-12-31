@@ -1,7 +1,7 @@
-import { WorkspaceFolder } from 'vscode-languageserver-protocol';
-import { URI } from 'vscode-uri';
-import { Telemetry } from '../telemetry';
-import { JSONSchema, JSONSchemaRef } from '../jsonSchema';
+import type { WorkspaceFolder } from 'vscode-languageserver-protocol';
+import type { URI } from 'vscode-uri';
+import type { Telemetry } from '../telemetry';
+import type { JSONSchema, JSONSchemaRef } from '../jsonSchema';
 import { isBoolean } from './objects';
 import { isRelativePath, relativeToAbsolutePath } from './paths';
 

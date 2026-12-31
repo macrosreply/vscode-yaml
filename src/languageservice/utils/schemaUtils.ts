@@ -1,5 +1,5 @@
 import { URI } from 'vscode-uri';
-import { JSONSchema } from '../jsonSchema';
+import type { JSONSchema } from '../jsonSchema';
 import * as path from 'path';
 
 export function getSchemaTypeName(schema: JSONSchema): string {
@@ -16,8 +16,8 @@ export function getSchemaTypeName(schema: JSONSchema): string {
   return Array.isArray(schema.type)
     ? schema.type.join(' | ')
     : closestTitleWithType
-    ? schema.type.concat('(', schema.closestTitle, ')')
-    : schema.type || schema.closestTitle; //object
+      ? schema.type.concat('(', schema.closestTitle, ')')
+      : schema.type || schema.closestTitle; //object
 }
 
 /**
