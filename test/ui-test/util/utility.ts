@@ -1,6 +1,8 @@
-import os = require('os');
-import path = require('path');
-import { StatusBar, By, WebElement, InputBox, TextEditor, Workbench } from 'vscode-extension-tester';
+import * as os from 'os';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { WebElement } from 'vscode-extension-tester';
+import { StatusBar, By, InputBox, TextEditor, Workbench } from 'vscode-extension-tester';
 
 /**
  * @author Zbynek Cervinka <zcervink@redhat.com>
@@ -15,7 +17,7 @@ export async function createCustomFile(path: string): Promise<TextEditor> {
   await input.confirm();
   await input.confirm();
   const editor = new TextEditor();
-  editor.save();
+  await editor.save();
   input = await InputBox.create();
   await input.setText(path);
   await input.confirm();
@@ -26,15 +28,15 @@ export function deleteFileInHomeDir(filename: string): void {
   const homeDir = os.homedir();
   const pathtofile = path.join(homeDir, filename);
 
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const fs = require('fs');
   if (fs.existsSync(pathtofile)) {
     fs.rmSync(pathtofile, { recursive: true, force: true });
   }
 }
 
 export async function getSchemaLabel(text: string): Promise<WebElement | undefined> {
-  const schemalabel = await new StatusBar().findElements(By.xpath('.//a[@aria-label="' + text + ', Select JSON Schema"]'));
+  const schemalabel = await new StatusBar().findElements(
+    By.xpath('.//a[contains(@aria-label, "' + text + '") and contains(@aria-label, "Select JSON Schema")]')
+  );
   return schemalabel[0];
 }
 

@@ -2,18 +2,10 @@
  *  Copyright (c) Red Hat, Inc. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-import {
-  ExtensionContext,
-  window,
-  commands,
-  StatusBarAlignment,
-  TextEditor,
-  StatusBarItem,
-  QuickPickItem,
-  ThemeColor,
-  workspace,
-} from 'vscode';
-import { CommonLanguageClient, RequestType } from 'vscode-languageclient/node';
+import type { ExtensionContext, TextEditor, StatusBarItem, QuickPickItem } from 'vscode';
+import { ConfigurationTarget, window, commands, StatusBarAlignment, ThemeIcon, workspace, Uri } from 'vscode';
+import type { BaseLanguageClient } from 'vscode-languageclient';
+import { RequestType } from 'vscode-languageclient';
 
 type FileUri = string;
 type SchemaVersions = { [version: string]: string };
@@ -31,6 +23,7 @@ interface MatchingJSONSchema extends JSONSchema {
 
 interface SchemaItem extends QuickPickItem {
   schema?: MatchingJSONSchema;
+  disableSchemaDetection?: boolean;
 }
 
 interface SchemaVersionItem extends QuickPickItem {
@@ -38,20 +31,26 @@ interface SchemaVersionItem extends QuickPickItem {
   url: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/ban-types
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 const getJSONSchemasRequestType: RequestType<FileUri, MatchingJSONSchema[], {}> = new RequestType('yaml/get/all/jsonSchemas');
 
-// eslint-disable-next-line @typescript-eslint/ban-types
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 const getSchemaRequestType: RequestType<FileUri, JSONSchema[], {}> = new RequestType('yaml/get/jsonSchema');
+
+const schemaDeclarationPattern = /(?:#\s*(?:yaml-language-server\s*:\s*)?\$schema\s*(?:=|:)|^[ \t]*["']?\$schema["']?\s*:)/m;
 
 export let statusBarItem: StatusBarItem;
 
-let client: CommonLanguageClient;
-let versionSelection: SchemaItem = undefined;
+let client: BaseLanguageClient;
 
-const selectVersionLabel = 'Select Different Version';
+const noSchemaLabel = 'No JSON Schema';
+const yamlLanguages = new Set(['yaml', 'eBuilder.yaml']);
+const selectSchemaVersionButton = {
+  iconPath: new ThemeIcon('versions'),
+  tooltip: 'Select schema version',
+};
 
-export function createJSONSchemaStatusBarItem(context: ExtensionContext, languageclient: CommonLanguageClient): void {
+export function createJSONSchemaStatusBarItem(context: ExtensionContext, languageclient: BaseLanguageClient): void {
   if (statusBarItem) {
     updateStatusBar(window.activeTextEditor);
     return;
@@ -66,44 +65,56 @@ export function createJSONSchemaStatusBarItem(context: ExtensionContext, languag
   context.subscriptions.push(statusBarItem);
 
   context.subscriptions.push(window.onDidChangeActiveTextEditor(updateStatusBar));
+  context.subscriptions.push(
+    workspace.onDidChangeTextDocument((event) => {
+      const editor = window.activeTextEditor;
+      if (
+        editor &&
+        yamlLanguages.has(editor.document.languageId) &&
+        editor.document.uri.toString() === event.document.uri.toString() &&
+        event.contentChanges?.some((change) => {
+          if (schemaDeclarationPattern.test(change.text)) {
+            return true;
+          }
+          const changedLine = event.document.lineAt(change.range.start.line).text;
+          return schemaDeclarationPattern.test(changedLine);
+        })
+      ) {
+        updateStatusBar(editor);
+      }
+    })
+  );
 
   updateStatusBar(window.activeTextEditor);
 }
 
 async function updateStatusBar(editor: TextEditor): Promise<void> {
-  if (editor && editor.document.languageId === 'eBuilder.yaml') {
-    versionSelection = undefined;
+  if (editor && yamlLanguages.has(editor.document.languageId)) {
+    const fileUri = editor.document.uri.toString();
     // get schema info there
-    const schema = await client.sendRequest(getSchemaRequestType, editor.document.uri.toString());
+    const schema = await client.sendRequest(getSchemaRequestType, fileUri);
     if (!schema || schema.length === 0) {
-      statusBarItem.text = 'No JSON Schema';
-      statusBarItem.tooltip = 'Select JSON Schema';
-      statusBarItem.backgroundColor = undefined;
+      statusBarItem.text = noSchemaLabel;
+      statusBarItem.tooltip = 'Select JSON Schemas';
     } else if (schema.length === 1) {
+      statusBarItem.tooltip = 'Select JSON Schemas';
       statusBarItem.text = schema[0].name ?? schema[0].uri;
       let version;
       if (schema[0].versions) {
         version = findUsedVersion(schema[0].versions, schema[0].uri);
       } else {
-        const schemas = await client.sendRequest(getJSONSchemasRequestType, window.activeTextEditor.document.uri.toString());
-        let versionSchema: JSONSchema;
+        const schemas = await client.sendRequest(getJSONSchemasRequestType, fileUri);
         const schemaStoreItem = findSchemaStoreItem(schemas, schema[0].uri);
         if (schemaStoreItem) {
-          [version, versionSchema] = schemaStoreItem;
-          (versionSchema as MatchingJSONSchema).usedForCurrentFile = true;
-          versionSchema.uri = schema[0].uri;
-          versionSelection = createSelectVersionItem(version, versionSchema as MatchingJSONSchema);
+          version = schemaStoreItem[0];
         }
       }
       if (version && !statusBarItem.text.includes(version)) {
         statusBarItem.text += `(${version})`;
       }
-      statusBarItem.tooltip = 'Select JSON Schema';
-      statusBarItem.backgroundColor = undefined;
     } else {
-      statusBarItem.text = 'Multiple JSON Schemas...';
-      statusBarItem.tooltip = 'Multiple JSON Schema used to validate this file, click to select one';
-      statusBarItem.backgroundColor = new ThemeColor('statusBarItem.warningBackground');
+      statusBarItem.text = 'Multiple JSON Schemas';
+      statusBarItem.tooltip = `Validated using ${schema.length} JSON schemas:\n${schema.map((s) => s.name ?? s.uri).join('\n')}`;
     }
 
     statusBarItem.show();
@@ -113,26 +124,21 @@ async function updateStatusBar(editor: TextEditor): Promise<void> {
 }
 
 async function showSchemaSelection(): Promise<void> {
-  const schemas = await client.sendRequest(getJSONSchemasRequestType, window.activeTextEditor.document.uri.toString());
+  const fileUri = window.activeTextEditor.document.uri.toString();
+  const schemas = await client.sendRequest(getJSONSchemasRequestType, fileUri);
   const schemasPick = window.createQuickPick<SchemaItem>();
   let pickItems: SchemaItem[] = [];
 
   for (const val of schemas) {
-    if (val.usedForCurrentFile && val.versions) {
-      const item = createSelectVersionItem(findUsedVersion(val.versions, val.uri), val);
-      pickItems.unshift(item);
-    }
     const item = {
       label: val.name ?? val.uri,
       description: val.description,
       detail: val.usedForCurrentFile ? 'Used for current file$(check)' : '',
       alwaysShow: val.usedForCurrentFile,
+      buttons: val.versions ? [selectSchemaVersionButton] : undefined,
       schema: val,
     };
     pickItems.push(item);
-  }
-  if (versionSelection) {
-    pickItems.unshift(versionSelection);
   }
 
   pickItems = pickItems.sort((a, b) => {
@@ -151,20 +157,47 @@ async function showSchemaSelection(): Promise<void> {
     return a.label.localeCompare(b.label);
   });
 
-  schemasPick.items = pickItems;
-  schemasPick.placeholder = 'Search JSON schema';
-  schemasPick.title = 'Select JSON schema';
-  schemasPick.onDidHide(() => schemasPick.dispose());
+  const noSchemaItem: SchemaItem = {
+    label: noSchemaLabel,
+    alwaysShow: true,
+    disableSchemaDetection: true,
+  };
+  pickItems.unshift(noSchemaItem);
 
-  schemasPick.onDidChangeSelection((selection) => {
+  schemasPick.items = pickItems;
+  schemasPick.canSelectMany = true;
+  const selectedSchemaItems = pickItems.filter((item) => item.schema?.usedForCurrentFile);
+  schemasPick.selectedItems =
+    selectedSchemaItems.length > 0 && !isSchemaDetectionDisabled(fileUri) ? selectedSchemaItems : [noSchemaItem];
+  let previousSelectedItems = schemasPick.selectedItems;
+  schemasPick.placeholder = 'Search JSON schema';
+  schemasPick.title = 'Select JSON schemas';
+  schemasPick.onDidHide(() => schemasPick.dispose());
+  schemasPick.onDidChangeSelection((items) => {
+    const selectedSchemaItems = items.filter((item) => item.schema);
+    const hasNoSchemaItem = items.some((item) => item.disableSchemaDetection);
+    if (items.length === 0) {
+      schemasPick.selectedItems = [noSchemaItem];
+    } else if (hasNoSchemaItem && selectedSchemaItems.length > 0) {
+      const previousHadNoSchemaItem = previousSelectedItems.some((item) => item.disableSchemaDetection);
+      schemasPick.selectedItems = previousHadNoSchemaItem ? selectedSchemaItems : [noSchemaItem];
+    }
+    previousSelectedItems = schemasPick.selectedItems;
+  });
+  schemasPick.onDidTriggerItemButton((event) => {
+    if (event.button === selectSchemaVersionButton && event.item.schema?.versions) {
+      const selectedSchemaUris = schemasPick.selectedItems.flatMap((item) => (item.schema ? [item.schema.uri] : []));
+      schemasPick.hide();
+      handleSchemaVersionSelection(event.item.schema, fileUri, selectedSchemaUris);
+    }
+  });
+
+  schemasPick.onDidAccept(async () => {
     try {
-      if (selection.length > 0) {
-        if (selection[0].label === selectVersionLabel) {
-          handleSchemaVersionSelection(selection[0].schema);
-        } else if (selection[0].schema) {
-          writeSchemaUriMapping(selection[0].schema.uri);
-        }
-      }
+      const schemaUrls = schemasPick.selectedItems.flatMap((item) => (item.schema ? [item.schema.uri] : []));
+      const previouslyUsedUris = schemas.filter((s) => s.usedForCurrentFile).map((s) => s.uri);
+      const deselectedUris = previouslyUsedUris.filter((uri) => !schemaUrls.includes(uri));
+      await writeSchemaUriMappings(schemaUrls, fileUri, deselectedUris);
     } catch (err) {
       console.error(err);
     }
@@ -173,33 +206,41 @@ async function showSchemaSelection(): Promise<void> {
   schemasPick.show();
 }
 
-function deleteExistingFilePattern(settings: Record<string, unknown>, fileUri: string): unknown {
-  for (const key in settings) {
-    if (Object.prototype.hasOwnProperty.call(settings, key)) {
-      const element = settings[key];
-
-      if (Array.isArray(element)) {
-        const filePatterns = element.filter((val) => val !== fileUri);
-        settings[key] = filePatterns;
-      }
-
-      if (element === fileUri) {
-        delete settings[key];
-      }
+function getFilePatternCandidates(fileUri: string): string[] {
+  const candidates = new Set<string>([fileUri]);
+  try {
+    const uri = Uri.parse(fileUri);
+    if (uri.fsPath) {
+      candidates.add(uri.fsPath);
+      candidates.add(workspace.asRelativePath(uri, false));
     }
+  } catch {
+    // ignore
+  }
+  return Array.from(candidates).filter(Boolean);
+}
+
+function isSchemaDetectionDisabled(fileUri: string): boolean {
+  const disableSchemaDetection = workspace.getConfiguration('yaml').get('disableSchemaDetection');
+  const filePatterns = getFilePatternCandidates(fileUri);
+  if (Array.isArray(disableSchemaDetection)) {
+    return disableSchemaDetection.some((value) => typeof value === 'string' && filePatterns.includes(value));
+  }
+  return typeof disableSchemaDetection === 'string' && filePatterns.includes(disableSchemaDetection);
+}
+
+function removeFilePatternFromSetting(setting: unknown, filePatterns: string[]): string | string[] {
+  if (Array.isArray(setting)) {
+    return setting.filter((value): value is string => typeof value === 'string' && !filePatterns.includes(value));
   }
 
-  return settings;
+  if (typeof setting === 'string' && filePatterns.includes(setting)) {
+    return [];
+  }
+
+  return typeof setting === 'string' ? setting : [];
 }
 
-function createSelectVersionItem(version: string, schema: MatchingJSONSchema): SchemaItem {
-  return {
-    label: selectVersionLabel,
-    detail: `Current: ${version}`,
-    alwaysShow: true,
-    schema: schema,
-  };
-}
 function findSchemaStoreItem(schemas: JSONSchema[], url: string): [string, JSONSchema] | undefined {
   for (const schema of schemas) {
     if (schema.versions) {
@@ -212,25 +253,108 @@ function findSchemaStoreItem(schemas: JSONSchema[], url: string): [string, JSONS
   }
 }
 
-function writeSchemaUriMapping(schemaUrl: string): void {
-  const settings: Record<string, unknown> = workspace.getConfiguration('yaml').get('schemas');
-  const fileUri = window.activeTextEditor.document.uri.toString();
-  const newSettings = Object.assign({}, settings);
-  deleteExistingFilePattern(newSettings, fileUri);
-  const schemaSettings = newSettings[schemaUrl];
-  if (schemaSettings) {
-    if (Array.isArray(schemaSettings)) {
-      (schemaSettings as Array<string>).push(fileUri);
-    } else if (typeof schemaSettings === 'string') {
-      newSettings[schemaUrl] = [schemaSettings, fileUri];
+async function writeSchemaUriMappings(schemaUrls: string[], fileUri: string, deselectedSchemaUris: string[] = []): Promise<void> {
+  const yamlConfiguration = workspace.getConfiguration('yaml');
+  const filePatterns = getFilePatternCandidates(fileUri);
+
+  if (schemaUrls.length > 0) {
+    // Clean up disableSchemaDetection from each scope individually
+    const disableInspect = yamlConfiguration.inspect<string | string[]>('disableSchemaDetection');
+    if (disableInspect?.globalValue !== undefined) {
+      await yamlConfiguration.update(
+        'disableSchemaDetection',
+        removeFilePatternFromSetting(disableInspect.globalValue, filePatterns),
+        ConfigurationTarget.Global
+      );
     }
-  } else {
-    newSettings[schemaUrl] = fileUri;
+    if (disableInspect?.workspaceValue !== undefined) {
+      await yamlConfiguration.update(
+        'disableSchemaDetection',
+        removeFilePatternFromSetting(disableInspect.workspaceValue, filePatterns),
+        ConfigurationTarget.Workspace
+      );
+    }
+    if (disableInspect?.workspaceFolderValue !== undefined) {
+      await yamlConfiguration.update(
+        'disableSchemaDetection',
+        removeFilePatternFromSetting(disableInspect.workspaceFolderValue, filePatterns),
+        ConfigurationTarget.WorkspaceFolder
+      );
+    }
   }
-  workspace.getConfiguration('yaml').update('schemas', newSettings);
+
+  const allSettingsSchemas: Record<string, string | string[]> = yamlConfiguration.get('schemas') ?? {};
+  function resolveSettingsKey(schemaUri: string): string {
+    if (Object.hasOwn(allSettingsSchemas, schemaUri)) return schemaUri;
+    for (const candidate of getFilePatternCandidates(schemaUri)) {
+      if (Object.hasOwn(allSettingsSchemas, candidate)) return candidate;
+    }
+    return schemaUri;
+  }
+
+  const schemasInspect = yamlConfiguration.inspect<Record<string, unknown>>('schemas');
+  const negationPatterns = new Set(filePatterns.map((p) => '!' + p));
+  const deselectedSchemas = new Set(deselectedSchemaUris.map(resolveSettingsKey));
+  const selectedSchemas = new Set(schemaUrls.map(resolveSettingsKey));
+  const selectedHandled = new Set<string>();
+  const scopes: { value: Record<string, unknown> | undefined; target: ConfigurationTarget }[] = [
+    { value: schemasInspect?.globalValue, target: ConfigurationTarget.Global },
+    { value: schemasInspect?.workspaceValue, target: ConfigurationTarget.Workspace },
+    { value: schemasInspect?.workspaceFolderValue, target: ConfigurationTarget.WorkspaceFolder },
+  ];
+
+  for (const scope of scopes) {
+    if (!scope.value) continue;
+    const settings = Object.assign({}, scope.value);
+    let modified = false;
+
+    for (const schemaUri of Object.keys(settings)) {
+      const value = settings[schemaUri];
+      const normalizedValue: string[] = Array.isArray(value) ? value : [value];
+
+      if (deselectedSchemas.has(schemaUri)) {
+        // Add negation
+        const filtered = normalizedValue.filter((v) => !filePatterns.includes(v));
+        if (filtered.some((p) => !p.startsWith('!'))) {
+          filtered.push('!' + Uri.parse(fileUri));
+          settings[schemaUri] = filtered;
+        } else {
+          delete settings[schemaUri];
+        }
+        modified = true;
+      } else if (selectedSchemas.has(schemaUri)) {
+        // Remove any negation for this file
+        const filtered = normalizedValue.filter((v) => !negationPatterns.has(v));
+        if (filtered.length !== normalizedValue.length) {
+          settings[schemaUri] = filtered.length === 1 ? filtered[0] : filtered;
+          modified = true;
+        }
+        selectedHandled.add(schemaUri);
+      }
+    }
+
+    if (modified) {
+      await yamlConfiguration.update('schemas', settings, scope.target);
+    }
+  }
+
+  // For selected schemas not found in any scope, add to fallback scope.
+  const unhandled = schemaUrls.filter((url) => !selectedHandled.has(resolveSettingsKey(url)));
+  if (unhandled.length > 0) {
+    const hasWorkspace = (workspace.workspaceFolders?.length ?? 0) > 0;
+    const fallbackTarget = hasWorkspace ? ConfigurationTarget.Workspace : ConfigurationTarget.Global;
+    const settings: Record<string, unknown> = Object.assign(
+      {},
+      (hasWorkspace ? schemasInspect?.workspaceValue : schemasInspect?.globalValue) ?? {}
+    );
+    for (const schemaUrl of unhandled) {
+      settings[resolveSettingsKey(schemaUrl)] = fileUri;
+    }
+    await yamlConfiguration.update('schemas', settings, fallbackTarget);
+  }
 }
 
-function handleSchemaVersionSelection(schema: MatchingJSONSchema): void {
+function handleSchemaVersionSelection(schema: MatchingJSONSchema, fileUri: string, selectedSchemaUris: string[]): void {
   const versionPick = window.createQuickPick<SchemaVersionItem>();
   const versionItems: SchemaVersionItem[] = [];
   const usedVersion = findUsedVersion(schema.versions, schema.uri);
@@ -243,13 +367,18 @@ function handleSchemaVersionSelection(schema: MatchingJSONSchema): void {
   }
 
   versionPick.items = versionItems;
-  versionPick.title = `Select JSON Schema version for ${schema.name}`;
+  versionPick.title = `Select JSON Schema version for ${schema.name ?? schema.uri}`;
   versionPick.placeholder = 'Version';
   versionPick.onDidHide(() => versionPick.dispose());
 
-  versionPick.onDidChangeSelection((items) => {
+  versionPick.onDidChangeSelection(async (items) => {
     if (items && items.length === 1) {
-      writeSchemaUriMapping(items[0].url);
+      const schemaVersionUris = new Set(Object.values(schema.versions ?? {}));
+      const remainingSchemaUris = selectedSchemaUris.filter(
+        (schemaUri) => schemaUri !== schema.uri && !schemaVersionUris.has(schemaUri)
+      );
+      const updatedSchemaUris = Array.from(new Set([...remainingSchemaUris, items[0].url]));
+      await writeSchemaUriMappings(updatedSchemaUris, fileUri);
     }
     versionPick.hide();
   });

@@ -3,9 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { TextDocumentContentProvider, Uri, workspace, window } from 'vscode';
-import { xhr, configure as configureHttpRequests, getErrorStatusDescription, XHRResponse } from 'request-light';
-import { SchemaExtensionAPI } from './schema-extension-api';
+import type { TextDocumentContentProvider } from 'vscode';
+import { Uri, workspace, window } from 'vscode';
+import { requestWithRetry } from './schema-request-retry';
+import type { XHRResponse } from 'request-light';
+import { xhr, configure as configureHttpRequests, getErrorStatusDescription } from 'request-light';
+import type { SchemaExtensionAPI } from './schema-extension-api';
+import { ResponseError } from 'vscode-languageclient';
 
 export interface IJSONSchemaCache {
   getETag(schemaUri: string): string | undefined;
@@ -14,7 +18,10 @@ export interface IJSONSchemaCache {
 }
 
 export class JSONSchemaDocumentContentProvider implements TextDocumentContentProvider {
-  constructor(private readonly schemaCache: IJSONSchemaCache, private readonly schemaApi: SchemaExtensionAPI) {}
+  constructor(
+    private readonly schemaCache: IJSONSchemaCache,
+    private readonly schemaApi: SchemaExtensionAPI
+  ) {}
   async provideTextDocumentContent(uri: Uri): Promise<string> {
     if (uri.fragment) {
       const origUri = uri.fragment;
@@ -49,11 +56,17 @@ export async function getJsonSchemaContent(uri: string, schemaCache: IJSONSchema
   const httpSettings = workspace.getConfiguration('http');
   configureHttpRequests(httpSettings.proxy, httpSettings.proxyStrictSSL);
 
-  const headers: { [key: string]: string } = { 'Accept-Encoding': 'gzip, deflate' };
+  const version = (typeof process !== 'undefined' && process.env.YAML_LANGUAGE_SERVER_VERSION) || 'unknown';
+  const nodeVersion = typeof process !== 'undefined' && process.versions?.node ? ` node/${process.versions.node}` : '';
+  const platform = typeof process !== 'undefined' && process.platform ? ` (${process.platform})` : '';
+  const headers: { [key: string]: string } = {
+    'Accept-Encoding': 'gzip, deflate',
+    'User-Agent': `yaml-language-server/${version} (RedHat)${nodeVersion}${platform}`,
+  };
   if (cachedETag) {
     headers['If-None-Match'] = cachedETag;
   }
-  return xhr({ url: uri, followRedirects: 5, headers })
+  return requestWithRetry(() => xhr({ url: uri, followRedirects: 5, headers }))
     .then(async (response) => {
       // cache only if server supports 'etag' header
       const etag = response.headers['etag'];
@@ -73,7 +86,7 @@ export async function getJsonSchemaContent(uri: string, schemaCache: IJSONSchema
         if (content === undefined) {
           console.error(`Cannot read cached content for: ${uri}, trying to load again`);
           delete headers['If-None-Match'];
-          return xhr({ url: uri, followRedirects: 5, headers })
+          return requestWithRetry(() => xhr({ url: uri, followRedirects: 5, headers }))
             .then((response) => {
               return response.responseText;
             })
@@ -95,5 +108,6 @@ export async function getJsonSchemaContent(uri: string, schemaCache: IJSONSchema
 }
 
 function createReject(error: XHRResponse): Promise<string> {
-  return Promise.reject(error.responseText || getErrorStatusDescription(error.status) || error.toString());
+  const message = error.responseText || getErrorStatusDescription(error.status) || error.toString();
+  return Promise.reject(new ResponseError<undefined>(error.status, message));
 }

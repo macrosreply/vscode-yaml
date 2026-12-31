@@ -2,11 +2,14 @@
  *  Copyright (c) IBM Corp. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-import { CST, Scalar } from 'yaml';
-import { FlowScalar } from 'yaml/dist/parse/cst';
+import type { Scalar } from 'yaml';
+import { CST } from 'yaml';
 
 export class BlockStringRewriter {
-  constructor(private readonly indentation: string, private readonly maxLineLength: number) {}
+  constructor(
+    private readonly indentation: string,
+    private readonly maxLineLength: number
+  ) {}
 
   public writeFoldedBlockScalar(node: Scalar<string>): string | null {
     if (node.type !== 'QUOTE_DOUBLE' && node.type !== 'QUOTE_SINGLE') {
@@ -14,7 +17,7 @@ export class BlockStringRewriter {
     }
 
     const stringContent = node.value;
-    const currentIndentNum = (node.srcToken as FlowScalar).indent;
+    const currentIndentNum = (node.srcToken as CST.FlowScalar).indent;
     let indentText = this.indentation;
     for (let i = 0; i < currentIndentNum / this.indentation.length; i++) {
       indentText += this.indentation;
@@ -56,7 +59,7 @@ export class BlockStringRewriter {
     // no trailng newline
     lines.pop();
 
-    for (let i = 1; i < lines.length; ) {
+    for (let i = 1; i < lines.length;) {
       if (/^[ \t]+$/.test(lines[i])) {
         if (lines[i - 1] === '\n' || lines[i - 1] === '') {
           lines.splice(i - 1, 1);
@@ -157,7 +160,7 @@ export class BlockStringRewriter {
     if (stringContent.indexOf('\n') < 0) {
       return null;
     }
-    const currentIndentNum = (node.srcToken as FlowScalar).indent;
+    const currentIndentNum = (node.srcToken as CST.FlowScalar).indent;
     let indentText = this.indentation;
     for (let i = 0; i < currentIndentNum / this.indentation.length; i++) {
       indentText += this.indentation;

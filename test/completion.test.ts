@@ -4,6 +4,7 @@
  * ------------------------------------------------------------------------------------------ */
 
 import * as vscode from 'vscode';
+import * as assert from 'assert';
 import { getDocUri, activate, testCompletion, updateSettings, testCompletionNotEmpty, resetSettings } from './helper';
 import * as path from 'path';
 
@@ -16,6 +17,31 @@ describe('Completion should work in multiple different scenarios', () => {
     await resetSettings('schemaStore.enable', true);
   });
 
+  after(async () => {
+    vscode.window.tabGroups.close(vscode.window.tabGroups.activeTabGroup);
+  });
+
+  it('forwards LESS completion only for a root eBuilder style block', async () => {
+    await activate(docUri);
+    const document = await vscode.workspace.openTextDocument({
+      language: 'eBuilder.yaml',
+      content: 'style: |\n  .card {\n    col\n  }\nchild:\n  style: |\n    .card {\n      col\n    }\n',
+    });
+
+    for (const [line, expected] of [
+      [2, true],
+      [7, false],
+    ] as const) {
+      const result = await vscode.commands.executeCommand<vscode.CompletionList>(
+        'vscode.executeCompletionItemProvider',
+        document.uri,
+        document.lineAt(line).range.end
+      );
+      const hasColor = result.items.some(({ label }) => (typeof label === 'string' ? label : label.label) === 'color');
+      assert.strictEqual(hasColor, expected, `Unexpected LESS completion on line ${line}`);
+    }
+  });
+
   it('completion works with local schema', async () => {
     await activate(docUri);
     const schemaPath = path.join(__dirname, '..', '..', 'test', 'testFixture', 'schemas', 'basic_completion_schema.json');
@@ -24,6 +50,7 @@ describe('Completion should work in multiple different scenarios', () => {
     });
     await testCompletion(docUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'my_key',
           kind: 9,
@@ -40,6 +67,7 @@ describe('Completion should work in multiple different scenarios', () => {
     });
     await testCompletion(docUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'version',
           kind: 9,
@@ -59,6 +87,7 @@ describe('Completion should work in multiple different scenarios', () => {
     await updateSettings('schemaStore.enable', false);
     await testCompletion(travisUri, new vscode.Position(0, 0), {
       items: [
+        { label: '#region', kind: vscode.CompletionItemKind.Snippet },
         {
           label: 'Inline schema',
           kind: 0,

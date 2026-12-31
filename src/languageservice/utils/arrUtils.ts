@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { YAMLDocument, SingleYAMLDocument } from '../parser/yamlParser07';
+import type { YAMLDocument, SingleYAMLDocument } from '../parser/yamlParser07';
 
 export function getLineOffsets(textDocString: string): number[] {
   const lineOffsets: number[] = [];
@@ -12,7 +12,6 @@ export function getLineOffsets(textDocString: string): number[] {
   for (let i = 0; i < text.length; i++) {
     if (isLineStart) {
       lineOffsets.push(i);
-      isLineStart = false;
     }
     const ch = text.charAt(i);
     isLineStart = ch === '\r' || ch === '\n';

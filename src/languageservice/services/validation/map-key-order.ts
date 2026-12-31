@@ -3,12 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { Diagnostic, DiagnosticSeverity, Range } from 'vscode-languageserver-types';
-import { isMap, Node, Pair, visit } from 'yaml';
-import { SingleYAMLDocument } from '../../parser/yaml-documents';
-import { AdditionalValidator } from './types';
-import { SourceToken } from 'yaml/dist/parse/cst';
+import { isMap, visit } from 'yaml';
+import type { SingleYAMLDocument } from '../../parser/yaml-documents';
+import type { AdditionalValidator } from './types';
+import type { CST, Node, Pair } from 'yaml';
 
 export class MapKeyOrderValidator implements AdditionalValidator {
   validate(document: TextDocument, yamlDoc: SingleYAMLDocument): Diagnostic[] {
@@ -38,7 +38,7 @@ export class MapKeyOrderValidator implements AdditionalValidator {
 }
 
 function createRange(document: TextDocument, node: Pair): Range {
-  const keySourceToken = (node.key as Node).srcToken as SourceToken;
+  const keySourceToken = (node.key as Node).srcToken as CST.SourceToken;
   const start = keySourceToken.offset;
   const end = start + keySourceToken.source.length;
   return Range.create(document.positionAt(start), document.positionAt(end));

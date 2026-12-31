@@ -3,19 +3,20 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { JSONDocument } from './jsonDocument';
-import { Document, isNode, isPair, isScalar, LineCounter, Node, visit, YAMLError } from 'yaml';
-import { ASTNode, YamlNode } from '../jsonASTTypes';
-import { defaultOptions, parse as parseYAML, ParserOptions } from './yamlParser07';
+import { isNode, isPair, isScalar, visit } from 'yaml';
+import type { ASTNode, YamlNode } from '../jsonASTTypes';
+import type { ParserOptions } from './yamlParser07';
+import { defaultOptions, parse as parseYAML } from './yamlParser07';
 import { ErrorCode } from 'vscode-json-languageservice';
 import { convertAST } from './ast-converter';
-import { YAMLDocDiagnostic } from '../utils/parseUtils';
+import type { YAMLDocDiagnostic } from '../utils/parseUtils';
 import { isArrayEqual } from '../utils/arrUtils';
 import { getParent } from '../utils/yamlAstUtils';
-import { TextBuffer } from '../utils/textBuffer';
+import type { TextBuffer } from '../utils/textBuffer';
 import { getIndentation } from '../utils/strings';
-import { Token } from 'yaml/dist/parse/cst';
+import type { CST, Document, LineCounter, Node, YAMLError } from 'yaml';
 
 /**
  * These documents are collected into a final YAMLDocument
@@ -241,12 +242,12 @@ export class SingleYAMLDocument extends JSONDocument {
  */
 export class YAMLDocument {
   documents: SingleYAMLDocument[];
-  tokens: Token[];
+  tokens: CST.Token[];
 
   private errors: YAMLDocDiagnostic[];
   private warnings: YAMLDocDiagnostic[];
 
-  constructor(documents: SingleYAMLDocument[], tokens: Token[]) {
+  constructor(documents: SingleYAMLDocument[], tokens: CST.Token[]) {
     this.documents = documents;
     this.tokens = tokens;
     this.errors = [];

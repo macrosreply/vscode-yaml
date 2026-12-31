@@ -1,4 +1,5 @@
-import { Tags, isSeq, isMap, YAMLMap, YAMLSeq } from 'yaml';
+import type { Tags, YAMLMap, YAMLSeq } from 'yaml';
+import { isSeq, isMap } from 'yaml';
 import { filterInvalidCustomTags } from '../utils/arrUtils';
 
 class CommonTagImpl {

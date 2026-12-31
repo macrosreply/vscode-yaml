@@ -15,7 +15,7 @@
     }
   ],
   "license": "MIT",
-  "version": "1.22.0",
+  "version": "2.1.0",
   "publisher": "redhat",
   "bugs": "https://github.com/redhat-developer/vscode-yaml/issues",
   "repository": {
@@ -25,7 +25,7 @@
   "icon": "icon/icon128.png",
   "engines": {
     "npm": ">=7.0.0",
-    "vscode": "^1.63.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages",
@@ -81,6 +81,10 @@
           ".clang-tidy"
         ],
         "firstLine": "^#cloud-config",
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "yaml",
         "configuration": "./language-configuration.json"
       }
     ],
@@ -145,9 +149,24 @@
                 }
               }
             ],
-            "markdownDescription": "- **Key**: The path or URL of the schema to use\n- **Value**: A glob pattern or list of glob patterns specifying which files the schema should be used on"
+            "markdownDescription": "- **Key**: The path or URL of the schema to use\n- **Value**: A glob pattern or list of glob patterns specifying which files the schema should be used on. Prefix a pattern with `!` to exclude matching files; at least one positive pattern is required."
           },
-          "markdownDescription": "Associate schemas to YAML files in the current workspace. The expected value of this configuration option is a string to string map:\n- **Key**: The path or URL of the schema to use\n- **Value**: A glob pattern or list of glob patterns specifying which files the schema should be used on"
+          "markdownDescription": "Associate schemas to YAML files in the current workspace. The expected value of this configuration option is a string to string map:\n- **Key**: The path or URL of the schema to use\n- **Value**: A glob pattern or list of glob patterns specifying which files the schema should be used on. Prefix a pattern with `!` to exclude matching files; at least one positive pattern is required."
+        },
+        "yaml.disableSchemaDetection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "default": [],
+          "markdownDescription": "Disable schema detection for YAML files matching the configured glob pattern or list of glob patterns. Modelines still apply."
         },
         "yaml.kubernetesCRDStore.enable": {
           "type": "boolean",
@@ -159,6 +178,11 @@
           "description": "The base URL for fetching well-known Custom Resource Definition (CRD) schemas",
           "default": "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main"
         },
+        "yaml.kubernetesVersion": {
+          "type": "string",
+          "description": "Kubernetes version used to build the schema URL when yaml.schemas maps files to the Kubernetes keyword",
+          "pattern": "^v?\\d+\\.\\d+\\.\\d+$"
+        },
         "yaml.format.enable": {
           "type": "boolean",
           "default": true,
@@ -168,12 +192,30 @@
         "yaml.format.singleQuote": {
           "type": "boolean",
           "default": false,
-          "description": "Use single quotes instead of double quotes"
+          "markdownDescription": "Prefer single quotes over double quotes. How strictly this is applied is controlled by `#yaml.format.quoteStyle#`.",
+          "scope": "resource"
+        },
+        "yaml.format.quoteStyle": {
+          "type": "string",
+          "enum": [
+            "avoidEscapes",
+            "consistent",
+            "preserve"
+          ],
+          "markdownEnumDescriptions": [
+            "Use the preferred quote (see `#yaml.format.singleQuote#`) unless the other quote avoids escaping.",
+            "Always use the preferred quote (see `#yaml.format.singleQuote#`).",
+            "Keep each string's existing single or double quotes."
+          ],
+          "default": "avoidEscapes",
+          "markdownDescription": "Quote style for quoted strings when formatting.",
+          "scope": "resource"
         },
         "yaml.format.bracketSpacing": {
           "type": "boolean",
           "default": true,
-          "description": "Print spaces between brackets in objects"
+          "description": "Print spaces between brackets in objects",
+          "scope": "resource"
         },
         "yaml.format.proseWrap": {
           "type": "string",
@@ -183,17 +225,20 @@
             "never",
             "always"
           ],
-          "description": "Always: wrap prose if it exceeds the print width, Never: never wrap the prose, Preserve: wrap prose as-is"
+          "description": "Always: wrap prose if it exceeds the print width, Never: never wrap the prose, Preserve: wrap prose as-is",
+          "scope": "resource"
         },
         "yaml.format.printWidth": {
           "type": "integer",
           "default": 80,
-          "description": "Specify the line length that the printer will wrap on"
+          "description": "Specify the line length that the printer will wrap on",
+          "scope": "resource"
         },
         "yaml.format.trailingComma": {
           "type": "boolean",
           "default": true,
-          "description": "Specify if trailing commas should be used in JSON-like segments of the YAML"
+          "description": "Specify if trailing commas should be used in JSON-like segments of the YAML",
+          "scope": "resource"
         },
         "yaml.validate": {
           "type": "boolean",
@@ -219,7 +264,7 @@
         "yaml.customTags": {
           "type": "array",
           "default": [],
-          "description": "Custom tags for the parser to use"
+          "description": "Custom tags for the parser to use. Supported formats are \"!Tag\" for a scalar tag, \"!Tag nodeType\" to specify the YAML node type, and \"!Tag nodeType:returnType\" to specify both the YAML node type and the schema type the tagged value evaluates to."
         },
         "yaml.schemaStore.enable": {
           "type": "boolean",
@@ -276,8 +321,13 @@
         },
         "yaml.extension.recommendations": {
           "type": "boolean",
-          "default": "true",
+          "default": true,
           "description": "Suggest additional extensions based on YAML usage."
+        },
+        "yaml.hoverSchemaSource": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable/disable showing the schema source in hover tooltips"
         }
       }
     },
@@ -301,70 +351,66 @@
     "clean": "rimraf out && rimraf dist",
     "compile": "webpack --mode none",
     "format": "prettier --write .",
-    "lint": "eslint -c .eslintrc.js --ext .ts src test",
-    "test": "npm run test-compile && sh scripts/e2e.sh",
-    "ui-test": "npm run test-compile && extest setup-and-run out/test/ui-test/allTestsSuite.js -c 1.76.2",
+    "lint": "eslint --max-warnings 0",
+    "test": "npm run test-compile && npx vscode-test",
+    "ui-test": "npm run test-compile && extest setup-and-run out/test/ui-test/allTestsSuite.js -c 1.91.0",
     "vscode:prepublish": "webpack --mode production && npm run copy-l10n",
     "copy-l10n": "cp -r node_modules/yaml-language-server/l10n dist/l10n",
     "watch": "webpack --mode development --watch --info-verbosity verbose",
     "test-compile": "npm run clean && tsc -p ./ && webpack --mode development && npm run copy-l10n",
-    "smoke-test": "npm run test-compile && vscode-test smoke-test/*",
+    "smoke-test": "npm run test-compile && vscode-test --config .vscode-test.smoketest.mjs",
     "compile-smoke-test-web": "webpack --config smoke-test/webpack.config",
     "smoke-test-web": "npm run compile-smoke-test-web && vscode-test-web --extensionDevelopmentPath=. --extensionTestsPath=./out/smoke-test/smoke-test-runner.js ./smoke-test",
     "run-in-chromium": "npm run compile && vscode-test-web --browserType=chromium --extensionDevelopmentPath=. smoke-test"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/chai": "^4.2.12",
     "@types/fs-extra": "^9.0.6",
     "@types/mocha": "^10.0.10",
     "@types/node": "^18.x",
-    "@types/sinon": "^10.0.6",
+    "@types/sinon": "^22.0.0",
     "@types/sinon-chai": "^3.2.5",
-    "@types/vscode": "^1.63.0",
-    "@types/webpack": "^4.4.10",
+    "@types/vscode": "^1.91.0",
     "@types/webpack-env": "^1.18.8",
-    "@typescript-eslint/eslint-plugin": "^7.11.0",
-    "@typescript-eslint/parser": "^7.11.0",
-    "@vscode/test-cli": "^0.0.12",
-    "@vscode/test-electron": "^2.4.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/test-web": "^0.0.78",
     "buffer": "^6.0.3",
     "chai": "^4.2.0",
-    "crypto-browserify": "^3.12.0",
-    "eslint": "^8.57.0",
-    "eslint-config-prettier": "^6.11.0",
-    "eslint-plugin-prettier": "^3.1.4",
-    "glob": "^7.1.6",
-    "mocha": "^11.1.2",
+    "eslint": "^10.12.0",
+    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-prettier": "^5.5.6",
+    "globals": "^17.13.0",
+    "mocha": "^12.0.3",
     "path-browserify": "^1.0.1",
     "process": "^0.11.10",
-    "rimraf": "^3.0.2",
-    "sinon": "^12.0.1",
+    "rimraf": "^6.1.3",
+    "sinon": "^22.1.0",
     "sinon-chai": "^3.7.0",
     "ts-loader": "^9.2.5",
-    "ts-node": "^3.3.0",
     "typescript": "^5.4.5",
-    "umd-compat-loader": "^2.1.2",
+    "typescript-eslint": "^8.71.1",
     "url": "^0.11.0",
     "util": "^0.12.5",
-    "vscode-extension-tester": "^5.3.0",
-    "webpack": "^5.76.1",
+    "vscode-extension-tester": "^8.28.1",
+    "webpack": "^5.111.1",
     "webpack-cli": "^5.0.1"
   },
   "dependencies": {
-    "@redhat-developer/vscode-redhat-telemetry": "^0.8.0",
+    "@redhat-developer/vscode-redhat-telemetry": "^0.10.2",
     "@vscode/l10n": "^0.0.18",
     "fs-extra": "^9.1.0",
-    "prettier": "2.2.1",
+    "prettier": "^3.9.9",
     "request-light": "^0.5.7",
     "vscode-json-languageservice": "4.1.8",
-    "vscode-languageclient": "7.0.0",
-    "vscode-languageserver-textdocument": "^1.0.1",
-    "vscode-languageserver-types": "^3.16.0",
-    "vscode-nls": "^3.2.1",
+    "vscode-languageclient": "10.1.2",
+    "vscode-languageserver-protocol": "^3.18.4",
+    "vscode-languageserver-textdocument": "^1.0.15",
+    "vscode-languageserver-types": "^3.18.4",
     "vscode-uri": "^2.0.3",
     "whatwg-fetch": "^3.6.2",
-    "yaml": "2.7.1",
+    "yaml": "2.9.1",
     "yaml-language-server": "github:macrosreply/yaml-language-server#ebuilder-yaml"
   }
 }

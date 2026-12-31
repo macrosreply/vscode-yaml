@@ -3,18 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Node, Pair } from 'yaml';
+import type { Node, Pair } from 'yaml';
 
 export type YamlNode = Node | Pair;
 
 export type ASTNode =
-  | ObjectASTNode
-  | PropertyASTNode
-  | ArrayASTNode
-  | StringASTNode
-  | NumberASTNode
-  | BooleanASTNode
-  | NullASTNode;
+  ObjectASTNode | PropertyASTNode | ArrayASTNode | StringASTNode | NumberASTNode | BooleanASTNode | NullASTNode;
 
 export interface BaseASTNode {
   readonly type: 'object' | 'array' | 'property' | 'string' | 'number' | 'boolean' | 'null';
